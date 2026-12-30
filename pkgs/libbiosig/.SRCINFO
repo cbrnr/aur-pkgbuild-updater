@@ -1,0 +1,14 @@
+pkgbase = libbiosig
+	pkgdesc = Reading and writing routines for different biosignal data formats
+	pkgver = 3.9.7
+	pkgrel = 1
+	url = https://biosig.sourceforge.net/
+	arch = x86_64
+	license = GPL
+	depends = zlib
+	depends = suitesparse
+	options = staticlibs
+	source = https://sourceforge.net/projects/biosig/files/BioSig%20for%20C_C%2B%2B/src/biosig-3.9.7.src.tar.xz
+	sha256sums = b71fa7b8a7cc4c7d2a0ea16d47042a4a66ba43698c744a3b71a69d6fcf1ccfa4
+
+pkgname = libbiosig
