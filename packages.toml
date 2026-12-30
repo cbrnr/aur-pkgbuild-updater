@@ -79,6 +79,17 @@ upstream_url = "https://sourceforge.net/projects/biosig/"
 source = "github"
 github = "xdf-modules/libxdf"
 
+[mathgui]
+source = "github"
+github = "cbrnr/mathgui"
+source_url_template = "https://github.com/cbrnr/mathgui/archive/refs/tags/v{raw_version}.tar.gz"
+
+[mathgui-bin]
+source = "github"
+github = "cbrnr/mathgui"
+source_url_template = "https://github.com/cbrnr/mathgui/releases/download/v{raw_version}/mathgui-{raw_version}-linux-x86_64.tar.gz"
+source_url_template_aarch64 = "https://github.com/cbrnr/mathgui/releases/download/v{raw_version}/mathgui-{raw_version}-linux-arm64.tar.gz"
+
 [nbc]
 source = "sourceforge"
 sourceforge_project = "bricxcc"
