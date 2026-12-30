@@ -52,7 +52,11 @@ jobs:
 
   build-verify:
     needs: detect
-    if: needs.detect.outputs.matrix != '' && needs.detect.outputs.matrix != '[]'
+    # `!cancelled()`: `detect` also fails if only some of the packages had errors, and the
+    # others must still be built
+    if: >
+      !cancelled() &&
+      needs.detect.outputs.matrix != '' && needs.detect.outputs.matrix != '[]'
 
     strategy:
       fail-fast: false

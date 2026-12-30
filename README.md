@@ -18,6 +18,8 @@ A `build-verify` job then runs for each pushed branch in an `archlinux:base-deve
 
 Packages marked `skip_build_check` bypass CI entirely and get a plain issue with the diff and the `makepkg -sri` commands to apply the update by hand.
 
+If a package cannot be checked or updated (e.g. because its configuration is incomplete), the other packages are still processed, but the workflow run fails in the end, so that GitHub sends a notification. Temporary network errors are only logged, because the next run tries again.
+
 Issues close themselves once resolved: an update issue when the package is current on AUR again, a build-failure issue when a later build succeeds or the package is updated manually.
 
 ## Configuration
@@ -50,9 +52,9 @@ Optional fields (any source):
 | `upstream_url` | Overrides the link shown in issues/PRs. |
 | `version_sub` | List of `["pattern", "replacement"]` pairs applied via `re.sub` to transform the raw captured version into a valid `pkgver` (e.g. `[["-", "."]]` turns `"2025.05.0-496"` into `"2025.05.0.496"`). |
 | `checksum_regex` | Regex (with one capture group, matched with `re.DOTALL`) to extract a SHA256 hex string from the same `url`. If omitted for non-PyPI sources, the source archive at `source_url_template` is downloaded and hashed directly instead. |
-| `source_url_template` | Binary source URL template; `{raw_version}` is the version string before any `version_sub` transforms. Required for non-PyPI sources. |
+| `source_url_template` | Binary source URL template; `{raw_version}` is the version string before any `version_sub` transforms. Required for non-PyPI sources, unless `skip_build_check` is set. |
 | `source_url_template_<arch>` | Source URL template for one architecture whose source differs from the one at `source_url_template` (e.g. `source_url_template_aarch64` for a PKGBUILD's `source_aarch64` array); that source is downloaded and hashed for its `sha256sums_<arch>`. `source_url_template` serves `source` and `source_x86_64`. |
-| `skip_build_check` | If `true`, skip the CI build and open a plain issue with manual instructions instead. Only for packages that cannot be built in CI for reasons unrelated to correctness (interactive licensing, excessive build time). |
+| `skip_build_check` | If `true`, skip the CI build and open a plain issue with manual instructions instead. Only for packages that cannot be built in CI for reasons unrelated to correctness (interactive licensing, excessive build time), or whose sources cannot be updated automatically (several archives, or a repository checkout). |
 
 ## Setup
 

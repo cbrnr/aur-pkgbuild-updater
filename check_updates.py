@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date
@@ -228,6 +229,33 @@ def get_upstream_version(pkg_config: dict, github_token: str | None = None) -> s
     if source == "svn":
         return get_svn_revision(pkg_config["svn_url"])
     raise ValueError(f"Unknown source type: {source!r}")
+
+
+def check_config(pkg_config: dict) -> None:
+    """Raise `ValueError` if *pkg_config* lacks what an update will need."""
+    if (
+        pkg_config["source"] != "pypi"
+        and "source_url_template" not in pkg_config
+        and not pkg_config.get("skip_build_check")
+    ):
+        raise ValueError(
+            "packages.toml needs a source_url_template (or skip_build_check = true)"
+        )
+
+
+def is_temporary(exc: Exception) -> bool:
+    """Return True if *exc* is a network error that the next run may not have."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or exc.code >= 500
+    return isinstance(
+        exc,
+        (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            subprocess.TimeoutExpired,
+        ),
+    )
 
 
 def get_checksum(url: str, regex: str) -> str:
@@ -776,17 +804,18 @@ def close_build_failure_issues(
 
 def close_resolved_issues(
     gh: GitHubAPI | None,
-    outdated_pkg_names: set[str],
+    unresolved: set[str],
     open_issues: list[dict],
     dry_run: bool,
 ) -> None:
+    """Close the update issues of all packages that are not in *unresolved*."""
     today = date.today().isoformat()
     for issue in open_issues:
         m = _ISSUE_TITLE_RE.match(issue["title"])
         if not m:
             continue
         pkgname = m.group(1)
-        if pkgname not in outdated_pkg_names:
+        if pkgname not in unresolved:
             print(f"  [close] Issue #{issue['number']} for {pkgname} is resolved")
             if not dry_run and gh:
                 gh.close_issue(
@@ -1228,6 +1257,14 @@ def cmd_detect(args: argparse.Namespace) -> None:
     # ---- Step 6: Check versions and manage update issues ------------------
     outdated_pkg_names: set[str] = set()
     matrix: list[dict] = []
+    failed: set[str] = set()  # could not be checked or updated
+    errors: list[str] = []  # reasons that need to be fixed
+
+    def report_error(pkgname: str, exc: Exception) -> None:
+        print(f"  [error] {exc}\n")
+        failed.add(pkgname)
+        if not is_temporary(exc):
+            errors.append(f"{pkgname}: {exc}")
 
     with tempfile.TemporaryDirectory() as tmpdir:
         for pkgname in sorted(aur_packages.keys()):
@@ -1242,11 +1279,12 @@ def cmd_detect(args: argparse.Namespace) -> None:
             print(f"Checking {pkgname} (AUR: {aur_version_str})...")
 
             try:
+                check_config(pkg_config)
                 upstream_ver = get_upstream_version(
                     pkg_config, github_token=github_token
                 )
             except Exception as exc:
-                print(f"  [error] Could not fetch upstream version: {exc}\n")
+                report_error(pkgname, exc)
                 continue
 
             raw_version = upstream_ver
@@ -1282,8 +1320,7 @@ def cmd_detect(args: argparse.Namespace) -> None:
                 if pkg_config.get("skip_build_check"):
                     pkgbuild = get_pkgbuild(pkgname, tmpdir)
                     if not pkgbuild:
-                        print("  [error] Could not fetch PKGBUILD\n")
-                        continue
+                        raise RuntimeError("Could not fetch PKGBUILD")
 
                     diff = generate_diff(pkgbuild, pkgver)
 
@@ -1330,13 +1367,15 @@ def cmd_detect(args: argparse.Namespace) -> None:
                                 {"pkgname": pkgname, "pkgver": pkgver, "branch": branch}
                             )
             except Exception as exc:
-                print(f"  [error] {exc}\n")
+                report_error(pkgname, exc)
                 continue
             print()
 
     # ---- Step 7: Close resolved issues ------------------------------------
     print("Closing resolved issues...")
-    close_resolved_issues(gh, outdated_pkg_names, open_issues, dry_run=args.dry_run)
+    close_resolved_issues(
+        gh, outdated_pkg_names | failed, open_issues, dry_run=args.dry_run
+    )
 
     if outdated_pkg_names:
         print(f"\nOutdated packages: {', '.join(sorted(outdated_pkg_names))}")
@@ -1349,6 +1388,13 @@ def cmd_detect(args: argparse.Namespace) -> None:
     if github_output:
         with open(github_output, "a") as f:
             f.write(f"matrix={matrix_json}\n")
+
+    # fail only now, so that the errors of one package don't hold up the others
+    if errors:
+        print()
+        for error in errors:
+            print(f"::error::{error}")
+        sys.exit(1)
 
 
 def main() -> None:
